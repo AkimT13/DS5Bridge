@@ -2,52 +2,72 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var controller = ControllerManager()
+    @StateObject private var backend = BackendSession()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+
+            // ── Header ──────────────────────────────────────────────────
+            HStack(spacing: 8) {
                 Circle()
-                    .fill(controller.isConnected ? Color.cyan : Color.gray.opacity(0.4))
-                    .frame(width: 10, height: 10)
+                    .fill(controller.isConnected ? Color.cyan : Color.gray.opacity(0.35))
+                    .frame(width: 9, height: 9)
                 Text(controller.status)
-                    .font(.system(.body, design: .monospaced))
+                    .font(.system(.caption, design: .monospaced))
                 Spacer()
-                if controller.isConnected {
-                    Text("light bar → cyan")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+                Text("ws://localhost:8765")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
-            .padding()
+            .padding(.horizontal)
+            .padding(.vertical, 8)
 
             Divider()
 
+            // ── Agent cards ──────────────────────────────────────────────
+            if backend.agents.isEmpty {
+                Text("Waiting for backend…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 100, alignment: .center)
+            } else {
+                CardListView(agents: backend.agents, focusedIndex: backend.focusedIndex)
+                    .frame(height: 190)
+            }
+
+            Divider()
+
+            // ── Input log ────────────────────────────────────────────────
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(Array(controller.inputLog.enumerated()), id: \.offset) { index, line in
+                        ForEach(Array(controller.inputLog.enumerated()), id: \.offset) { idx, line in
                             Text(line)
-                                .font(.system(.caption, design: .monospaced))
-                                .id(index)
+                                .font(.system(.caption2, design: .monospaced))
+                                .id(idx)
                         }
                     }
                     .padding(.horizontal)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 4)
                 }
+                .frame(minHeight: 100)
                 .onChange(of: controller.inputLog.count) { count in
                     if count > 0 {
                         withAnimation { proxy.scrollTo(count - 1, anchor: .bottom) }
                     }
                 }
             }
-
-            if !controller.isConnected {
-                Spacer()
-                Text("Plug in your DualSense via USB or pair via Bluetooth.")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .center)
-                Spacer()
-            }
+        }
+        .onAppear {
+            controller.backend = backend
+        }
+        // Light bar tracks focused card's status
+        .onChange(of: backend.focusedAgent?.status) { status in
+            if let status { controller.setLightBar(for: status) }
+        }
+        // Haptic pulse when a background agent changes status
+        .onChange(of: backend.backgroundChangeCount) { _ in
+            controller.hapticPulse()
         }
     }
 }

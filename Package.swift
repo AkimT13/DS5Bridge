@@ -11,6 +11,7 @@ let package = Package(
             exclude: ["DS5Bridge.entitlements"],
             linkerSettings: [
                 .linkedFramework("GameController"),
+                .linkedFramework("CoreHaptics"),
             ]
         ),
     ]
