@@ -1,0 +1,52 @@
+# --- Swift / Swift Package Manager ---
+.build/
+.swiftpm/
+*.xcodeproj
+*.xcworkspace
+DerivedData/
+
+# --- Xcode (in case you ever open it there) ---
+*.xcuserstate
+xcuserdata/
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# --- macOS junk ---
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# --- Python (if the orchestration backend is Python) ---
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.egg-info/
+
+# --- Node / TypeScript (if the orchestration backend is TS) ---
+node_modules/
+dist/
+npm-debug.log*
+
+# --- Editor cruft ---
+.vscode/
+.idea/
+
+# --- Secrets / local config -- never commit these ---
+.env
+.env.local
+*.pem
+*.key
+secrets.json
+
+# --- Build output / packaged app ---
+*.app
+*.dmg
+build/
+out/
+
+# --- Logs / scratch ---
+*.log
+.claude/settings.local.json
