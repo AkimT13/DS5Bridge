@@ -44,6 +44,10 @@ class VoiceInputManager: ObservableObject {
     func stopListening() {
         audioEngine.stop()
         recognitionRequest?.endAudio()
+        // isFinal doesn't always fire after endAudio — finalise immediately if we have a transcript
+        if !liveTranscript.isEmpty, case .listening = state {
+            state = .transcribed(liveTranscript)
+        }
     }
 
     func reset() {

@@ -150,15 +150,20 @@ struct ContentView: View {
             controller.voiceCancelBinding = { voicePurpose = nil }
         } else if backend.isOnboarding {
             // Onboarding — △ starts voice, ✕ confirms goal, ○ re-records
+            // △ advances through the whole flow: idle→listen, listening→stop, transcribed→confirm
             controller.onboardingTriangleBinding = {
-                if case .transcribed(let text) = voice.state {
-                    // Already transcribed — confirm
+                switch voice.state {
+                case .idle, .error:
+                    voice.startListening()
+                    controller.setListeningLightBar()
+                case .listening:
+                    voice.stopListening()
+                case .transcribed(let text):
                     guard let state = backend.state else { return }
                     voice.reset()
                     backend.sendPlanMilestone(goal: text, cwd: state.project.cwd)
-                } else if case .idle = voice.state {
-                    voice.startListening()
-                    controller.setListeningLightBar()
+                case .requesting:
+                    break
                 }
             }
             controller.voiceConfirmBinding = {

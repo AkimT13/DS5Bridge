@@ -60,7 +60,7 @@ struct OnboardingView: View {
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 24)
                         }
-                        Text("Touchpad click to stop")
+                        Text("△  to stop")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }
@@ -73,7 +73,7 @@ struct OnboardingView: View {
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
                         HStack(spacing: 20) {
-                            Text("✕  Confirm")
+                            Text("△ or ✕  Confirm")
                                 .font(.caption2.bold())
                                 .foregroundStyle(.green)
                             Text("○  Re-record")
