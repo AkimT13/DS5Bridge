@@ -3,71 +3,146 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var controller = ControllerManager()
     @StateObject private var backend = BackendSession()
+    @State private var actionSheetOpen = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        ZStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 0) {
 
-            // ── Header ──────────────────────────────────────────────────
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(controller.isConnected ? Color.cyan : Color.gray.opacity(0.35))
-                    .frame(width: 9, height: 9)
-                Text(controller.status)
+                // ── Header ─────────────────────────────────────────────────
+                MilestoneHeaderView(backend: backend, isConnected: controller.isConnected, controllerStatus: controller.status)
+
+                Divider()
+
+                // ── Card strip ─────────────────────────────────────────────
+                if let ms = backend.activeMilestone, !ms.tasks.isEmpty {
+                    CardStripView(tasks: ms.tasks, focusedIndex: backend.focusedTaskIndex)
+                        .frame(height: 180)
+                } else {
+                    Text(backend.state == nil ? "Waiting for backend…" : "No tasks in this milestone")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, minHeight: 180, alignment: .center)
+                }
+
+                Divider()
+
+                // ── Focus zone ─────────────────────────────────────────────
+                FocusZoneView(
+                    task: backend.focusedTask,
+                    onApprove: { backend.sendApprove() },
+                    onDeny: { backend.sendDeny() }
+                )
+                .frame(minHeight: 120)
+            }
+
+            // ── Overlays ───────────────────────────────────────────────────
+            if actionSheetOpen {
+                ActionSheetView(
+                    isPresented: $actionSheetOpen,
+                    milestone: backend.activeMilestone,
+                    focusedTask: backend.focusedTask,
+                    onAction: handleAction
+                )
+                .padding(.bottom, 12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
+            if let pending = backend.pendingMilestone {
+                MilestonePlanReviewView(
+                    milestoneId: pending.milestone_id,
+                    tasks: pending.tasks,
+                    onConfirm: { tasks in
+                        backend.sendConfirmMilestone(milestoneId: pending.milestone_id, tasks: tasks)
+                        backend.pendingMilestone = nil
+                    },
+                    onCancel: { backend.pendingMilestone = nil }
+                )
+                .padding(.bottom, 12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .onAppear {
+            controller.backend = backend
+            controller.actionSheetBinding = { actionSheetOpen = $0 }
+        }
+        .onChange(of: backend.focusedTask?.status) { status in
+            if let status { controller.setLightBar(for: status) }
+        }
+        .onChange(of: backend.backgroundChangeCount) { _ in
+            controller.hapticPulse()
+        }
+        .animation(.easeInOut(duration: 0.2), value: actionSheetOpen)
+        .animation(.easeInOut(duration: 0.2), value: backend.pendingMilestone != nil)
+    }
+
+    private func handleAction(_ item: ActionSheetItem) {
+        switch item {
+        case .addTask:
+            guard let ms = backend.activeMilestone, let state = backend.state else { return }
+            backend.sendEnqueueTask(
+                milestoneId: ms.milestone_id,
+                title: "New task",
+                prompt: "Describe the task here",
+                effort: .medium,
+                cwd: state.project.cwd
+            )
+        case .planMilestone:
+            guard let state = backend.state else { return }
+            backend.sendPlanMilestone(goal: "Improve the project", cwd: state.project.cwd)
+        case .markComplete:
+            if let ms = backend.activeMilestone { backend.sendCompleteMilestone(ms.milestone_id) }
+        case .interrupt:
+            backend.sendInterrupt()
+        case .dismiss:
+            backend.sendDismiss()
+        }
+    }
+}
+
+// MARK: - Milestone header
+
+struct MilestoneHeaderView: View {
+    @ObservedObject var backend: BackendSession
+    let isConnected: Bool
+    let controllerStatus: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(isConnected ? Color.cyan : Color.gray.opacity(0.35))
+                .frame(width: 9, height: 9)
+
+            if let ms = backend.activeMilestone, let state = backend.state {
+                let idx = (state.milestones.firstIndex { $0.milestone_id == ms.milestone_id } ?? 0) + 1
+                let total = state.milestones.count
+                Text("Milestone \(idx)/\(total): \(ms.title)")
+                    .font(.system(.caption, design: .monospaced))
+                Spacer()
+                milestoneHealth(ms: ms)
+            } else {
+                Text(controllerStatus)
                     .font(.system(.caption, design: .monospaced))
                 Spacer()
                 Text("ws://localhost:8765")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-
-            Divider()
-
-            // ── Agent cards ──────────────────────────────────────────────
-            if backend.agents.isEmpty {
-                Text("Waiting for backend…")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 100, alignment: .center)
-            } else {
-                CardListView(agents: backend.agents, focusedIndex: backend.focusedIndex)
-                    .frame(height: 190)
-            }
-
-            Divider()
-
-            // ── Input log ────────────────────────────────────────────────
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(Array(controller.inputLog.enumerated()), id: \.offset) { idx, line in
-                            Text(line)
-                                .font(.system(.caption2, design: .monospaced))
-                                .id(idx)
-                        }
-                    }
-                    .padding(.horizontal)
-                    .padding(.vertical, 4)
-                }
-                .frame(minHeight: 100)
-                .onChange(of: controller.inputLog.count) { count in
-                    if count > 0 {
-                        withAnimation { proxy.scrollTo(count - 1, anchor: .bottom) }
-                    }
-                }
-            }
         }
-        .onAppear {
-            controller.backend = backend
-        }
-        // Light bar tracks focused card's status
-        .onChange(of: backend.focusedAgent?.status) { status in
-            if let status { controller.setLightBar(for: status) }
-        }
-        // Haptic pulse when a background agent changes status
-        .onChange(of: backend.backgroundChangeCount) { _ in
-            controller.hapticPulse()
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder
+    private func milestoneHealth(ms: Milestone) -> some View {
+        let running = ms.tasks.filter { $0.status == .running }.count
+        let blocked = ms.tasks.filter { $0.status == .blocked }.count
+        let errors = ms.tasks.filter { $0.status == .error }.count
+
+        HStack(spacing: 6) {
+            if running > 0 { Label("\(running)", systemImage: "play.fill").font(.caption2).foregroundStyle(.blue) }
+            if blocked > 0 { Label("\(blocked)", systemImage: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange) }
+            if errors > 0  { Label("\(errors)", systemImage: "xmark.circle.fill").font(.caption2).foregroundStyle(.red) }
         }
     }
 }

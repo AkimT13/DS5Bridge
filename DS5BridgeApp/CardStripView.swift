@@ -1,11 +1,11 @@
 import SwiftUI
 
-// MARK: - AgentStatus UI helpers
+// MARK: - TaskStatus UI helpers
 
-extension AgentStatus {
+extension TaskStatus {
     var color: Color {
         switch self {
-        case .idle:    return .secondary
+        case .queued:  return .secondary
         case .running: return .blue
         case .blocked: return .orange
         case .done:    return .green
@@ -14,20 +14,30 @@ extension AgentStatus {
     }
 
     var label: String { rawValue.uppercased() }
+
+    var lightBarColor: (r: Float, g: Float, b: Float) {
+        switch self {
+        case .queued:  return (0.05, 0.05, 0.05)
+        case .running: return (0.0, 0.4, 1.0)
+        case .blocked: return (1.0, 0.4, 0.0)
+        case .done:    return (0.0, 0.8, 0.2)
+        case .error:   return (1.0, 0.0, 0.0)
+        }
+    }
 }
 
-// MARK: - Card list
+// MARK: - Card strip
 
-struct CardListView: View {
-    let agents: [AgentCard]
+struct CardStripView: View {
+    let tasks: [AgentTask]
     let focusedIndex: Int
 
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(alignment: .top, spacing: 12) {
-                    ForEach(Array(agents.enumerated()), id: \.element.id) { idx, card in
-                        AgentCardView(card: card, isFocused: idx == focusedIndex)
+                    ForEach(Array(tasks.enumerated()), id: \.element.id) { idx, task in
+                        TaskCardView(task: task, isFocused: idx == focusedIndex)
                             .id(idx)
                     }
                 }
@@ -35,7 +45,7 @@ struct CardListView: View {
                 .padding(.vertical, 8)
             }
             .onChange(of: focusedIndex) { idx in
-                withAnimation(.easeInOut(duration: 0.2)) {
+                withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) {
                     proxy.scrollTo(idx, anchor: .center)
                 }
             }
@@ -43,10 +53,10 @@ struct CardListView: View {
     }
 }
 
-// MARK: - Single card
+// MARK: - Single task card
 
-struct AgentCardView: View {
-    let card: AgentCard
+struct TaskCardView: View {
+    let task: AgentTask
     let isFocused: Bool
 
     var body: some View {
@@ -54,24 +64,25 @@ struct AgentCardView: View {
             // Status row
             HStack(spacing: 5) {
                 Circle()
-                    .fill(card.status.color)
+                    .fill(task.status.color)
                     .frame(width: 7, height: 7)
-                Text(card.status.label)
+                Text(task.status.label)
                     .font(.caption2.bold())
-                    .foregroundStyle(card.status.color)
+                    .foregroundStyle(task.status.color)
                 Spacer(minLength: 0)
+                Text(task.effort.rawValue)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
             }
 
-            // Agent ID
-            Text(card.agent_id)
+            Text(task.title)
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
 
             Divider()
 
-            // Last message
-            if let msg = card.last_message {
+            if let msg = task.last_message {
                 Text(msg)
                     .font(.caption)
                     .lineLimit(4)
@@ -82,26 +93,17 @@ struct AgentCardView: View {
                     .foregroundStyle(.tertiary)
             }
 
-            // Approval prompt
-            if let approval = card.pending_approval {
+            if let approval = task.pending_approval {
                 Divider()
                 Text(approval.description)
                     .font(.caption2)
                     .italic()
                     .lineLimit(2)
                     .foregroundStyle(.secondary)
-                HStack(spacing: 12) {
-                    Label("✕  approve", systemImage: "")
-                        .font(.caption2)
-                        .foregroundStyle(.green)
-                    Label("○  deny", systemImage: "")
-                        .font(.caption2)
-                        .foregroundStyle(.red)
-                }
             }
         }
         .padding(10)
-        .frame(width: 210, alignment: .topLeading)
+        .frame(width: 200, alignment: .topLeading)
         .background(
             isFocused
                 ? Color.accentColor.opacity(0.12)
