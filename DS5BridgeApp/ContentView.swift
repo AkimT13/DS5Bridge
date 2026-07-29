@@ -6,14 +6,17 @@ struct ContentView: View {
     @StateObject private var voice = VoiceInputManager()
     @State private var actionSheetOpen = false
     @State private var actionSheetSelectedIndex = 0
+    @State private var planReviewSelectedIndex = 0
+    @State private var isPlanning = false
     @State private var voicePurpose: VoiceInputPurpose? = nil
 
     var body: some View {
         ZStack(alignment: .bottom) {
             if backend.isOnboarding && backend.pendingMilestone == nil {
                 // ── Onboarding ─────────────────────────────────────────────
-                OnboardingView(voice: voice, onGoalSpoken: { text in
+                OnboardingView(voice: voice, isPlanning: isPlanning, onGoalSpoken: { text in
                     guard let state = backend.state else { return }
+                    isPlanning = true
                     backend.sendPlanMilestone(goal: text, cwd: state.project.cwd)
                 })
             } else {
@@ -56,10 +59,17 @@ struct ContentView: View {
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
 
+            if isPlanning {
+                PlanningIndicatorView()
+                    .padding(.bottom, 12)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
             if let pending = backend.pendingMilestone {
                 MilestonePlanReviewView(
                     milestoneId: pending.milestone_id,
                     tasks: pending.tasks,
+                    selectedIndex: $planReviewSelectedIndex,
                     onConfirm: { tasks in
                         backend.sendConfirmMilestone(milestoneId: pending.milestone_id, tasks: tasks)
                         backend.pendingMilestone = nil
@@ -124,6 +134,31 @@ struct ContentView: View {
                 controller.setListeningLightBar()
             } else if let status = backend.focusedTask?.status {
                 controller.setLightBar(for: status)
+            }
+        }
+        .onChange(of: backend.pendingMilestone != nil) { hasPlan in
+            isPlanning = false
+            planReviewSelectedIndex = 0
+            if hasPlan {
+                let tasks = backend.pendingMilestone?.tasks ?? []
+                controller.voiceConfirmBinding = {
+                    guard let pending = backend.pendingMilestone else { return }
+                    backend.sendConfirmMilestone(milestoneId: pending.milestone_id, tasks: tasks)
+                    backend.pendingMilestone = nil
+                    voice.reset()
+                }
+                controller.voiceCancelBinding = {
+                    backend.pendingMilestone = nil
+                    voice.reset()
+                }
+                controller.actionSheetNavigateBinding = { delta in
+                    planReviewSelectedIndex = max(0, min(tasks.count - 1, planReviewSelectedIndex + delta))
+                }
+            } else {
+                controller.voiceConfirmBinding = nil
+                controller.voiceCancelBinding = nil
+                controller.actionSheetNavigateBinding = nil
+                updateControllerBindings()
             }
         }
         .onChange(of: backend.state?.milestones.first?.tasks.count) { _ in
@@ -201,6 +236,7 @@ struct ContentView: View {
         guard let state = backend.state else { return }
         switch purpose {
         case .planMilestone:
+            isPlanning = true
             backend.sendPlanMilestone(goal: text, cwd: state.project.cwd)
         case .addTask:
             guard let ms = backend.activeMilestone else { return }

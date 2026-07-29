@@ -3,10 +3,9 @@ import SwiftUI
 struct MilestonePlanReviewView: View {
     let milestoneId: String
     var tasks: [PlannedTask]
+    @Binding var selectedIndex: Int
     let onConfirm: ([PlannedTask]) -> Void
     let onCancel: () -> Void
-
-    @State private var selectedIndex = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -14,10 +13,9 @@ struct MilestonePlanReviewView: View {
                 Text("Proposed Tasks")
                     .font(.caption.bold())
                 Spacer()
-                Button("Cancel", action: onCancel)
+                Text("D-pad ↑↓  ✕ confirm  ○ cancel")
                     .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .buttonStyle(.plain)
+                    .foregroundStyle(.tertiary)
             }
             .padding(.horizontal, 12)
             .padding(.top, 10)

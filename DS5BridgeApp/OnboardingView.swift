@@ -2,6 +2,7 @@ import SwiftUI
 
 struct OnboardingView: View {
     @ObservedObject var voice: VoiceInputManager
+    var isPlanning: Bool = false
     let onGoalSpoken: (String) -> Void
 
     var body: some View {
@@ -25,6 +26,15 @@ struct OnboardingView: View {
 
             // Instruction
             VStack(spacing: 16) {
+                if isPlanning {
+                    VStack(spacing: 8) {
+                        ProgressView()
+                            .scaleEffect(0.8)
+                        Text("Planning your milestone…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
                 switch voice.state {
                 case .idle, .requesting:
                     VStack(spacing: 8) {
@@ -89,6 +99,7 @@ struct OnboardingView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
                 }
+                } // end isPlanning else
             }
             .frame(minHeight: 80)
 
