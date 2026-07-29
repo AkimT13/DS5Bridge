@@ -2,21 +2,31 @@
 
 ## What this is
 
-A DualSense (PS5 controller) command center for driving AI coding agents (Claude Code, and agent-agnostic where possible) on macOS. Physical controller as input (navigation, approvals, effort control), light bar + haptics as ambient status output, a native-feeling menu-style UI as the visual layer.
+A DualSense (PS5 controller) command center for driving AI coding agents (Claude Code, and
+agent-agnostic where possible) on macOS. Physical controller as input (navigation, approvals,
+effort control), light bar + haptics as ambient status output, a native-feeling Cockpit UI as
+the visual layer.
 
-**Positioning:** OpenAI just shipped "Codex Micro," a $230 limited-run boutique keypad (Work Louder) with illuminated agent-status keys, a reasoning-effort dial, and a workflow joystick — tied specifically to Codex/ChatGPT desktop app. This project is the free, open-source, agent-agnostic answer: repurpose a controller most people already own instead of buying new hardware. Ship a tight, polished demo fast while this is a live news cycle.
+**Positioning:** OpenAI shipped "Codex Micro," a $230 limited-run boutique keypad (Work Louder)
+with illuminated agent-status keys, a reasoning-effort dial, and a workflow joystick — tied
+specifically to Codex/ChatGPT desktop app. This project is the free, open-source, agent-agnostic
+answer: repurpose a controller most people already own instead of buying new hardware.
 
-## Important: scrap the earlier prototype's approach for INPUT reading
+## Core model
 
-An earlier prototype in this repo used raw HID access (`hidapi` + manual byte-offset parsing of USB/Bluetooth reports) to read DualSense input, built on top of an even earlier raw IOKit USB-enumeration experiment. **Do not continue that approach for the app itself.** Reasons:
-- Apple's `GameController` framework (`GCController`, specifically `GCDualSenseGamepad`) already exposes all DualSense inputs natively on macOS: buttons, D-pad, sticks, analog triggers, touchpad touches + click, connect/disconnect events — with zero manual HID report parsing.
-- It also exposes **outputs**: light bar color via `GCController.light` (`GCDeviceLight`/`GCColor`), and haptics via `GCController.haptics` (a `CHHapticEngine`).
-- This eliminates an entire layer of fragile, version-dependent byte-offset parsing (which also differs between USB and Bluetooth transports) for no loss of functionality needed here.
-- The one gap: adaptive trigger *resistance* effects have thinner/newer Apple API coverage (`GCDualSenseAdaptiveTrigger`) — verify current method signatures against Apple's live developer docs before relying on this; it is not a blocker for v1 since v1 doesn't need adaptive trigger effects.
+```
+Project  (one git repo, one cwd)
+  └── Milestone  ("Auth system", "Dashboard UI", ...)  ← pilot approves when done
+        ├── Task  (one agent session)
+        ├── Task
+        └── Task
+```
 
-**Keep, for reference only, don't build further on:** the raw IOKit/hidapi exploration code and the `list_usb.c` IOKit USB-enumeration learning exercise. These were useful for understanding IOKit fundamentals (matching dictionaries, `io_service_t`, registry properties, `kIOUSBHostDeviceClassName` vs the legacy `kIOUSBDeviceClassName`) but are not part of the shipped app's architecture. Move them to a `/learning-notes/` or `/archive/` folder rather than deleting outright, since they document real gotchas (e.g. legacy vs modern USB class names) worth keeping around.
+State is persisted to `project-state.json` in the target project's directory.
+The AI decomposes high-level goals into milestone tasks; the pilot reviews them before
+agents start. Up to 3 tasks run concurrently by default.
 
-## Target architecture
+## Architecture
 
 ```
 DualSense (Bluetooth or USB-C)
@@ -24,84 +34,190 @@ DualSense (Bluetooth or USB-C)
       ▼
 SwiftUI macOS app  ──────────────────────────────►  Light bar / haptics (GCController outputs)
       │
-      │  drives menu navigation / selection state
+      │  full ProjectState snapshots over local WebSocket (ws://localhost:8765)
       ▼
-Orchestration backend (Python or TypeScript, using claude-agent-sdk
-and optionally OpenAI's equivalent Codex SDK for agent-agnostic support)
+TypeScript backend  (ProjectOrchestrator + claude-agent-sdk)
       │
-      │  query() / streaming events (tool calls, permission requests,
-      │  completion, cost/usage) over local WebSocket + JSON
+      │  query() sessions, per-task approval gates, auto-scheduler
       ▼
-Claude Code (or Codex) agent session(s)
+Claude Code agent sessions
       │
       ▼
 Git repo(s) being worked on
 ```
 
-Key architectural decisions locked in from prior discussion:
-- **UI layer: SwiftUI**, not a browser/Electron/React web app. Rationale: avoids DOM/CSS animation limitations for a "satisfying game-menu" feel; native `GCController` support means zero HID plumbing for input; best OS integration. (Godot was considered as an alternative for richer built-in animation/juice tooling — not chosen for v1, but worth revisiting if SwiftUI's animation system can't hit the "satisfying" bar during Milestone 3 polish.)
-- **Backend/orchestration: separate process**, using `claude-agent-sdk` (Python or TypeScript). This process owns spawning/managing agent sessions and streams structured state back to the SwiftUI app over a local WebSocket, JSON payloads (`nlohmann/json`-equivalent on the Swift/JS side is just `Codable`/`JSON.parse`).
-- **Approvals are the key hook point**: the SDK supports a programmatic approval callback instead of blocking on a terminal keypress — this is exactly where the controller's ✕/○ buttons plug in.
-- **Auth/cost model**: users authenticate with their own Claude subscription (not a bundled API key) — usage draws from their existing plan, not a separate metered cost the app owner has to absorb. Same applies if/when Codex support is added (ChatGPT sign-in vs API key — same distinction, same recommendation).
-- **Agent-agnostic goal**: architect the orchestration layer with a thin adapter per backend (Claude Agent SDK adapter, optional Codex SDK adapter later), both translating into one common internal event shape (`agent_id`, `status: idle|running|blocked|done|error`, `last_message`, `pending_approval: {description, risk_level}|null`). The SwiftUI app and controller-mapping layer only ever see this common shape, never SDK-specific types.
+Key decisions:
+- **SwiftUI**, not a browser app — native feel, native GCController support, no HID plumbing
+- **Full-snapshot wire protocol** — backend sends complete `ProjectState` JSON on every mutation;
+  Swift is a thin render client, never computes derived state
+- **Per-task approval gates** — each `RunningSession` owns its own gate; two blocked agents
+  don't interfere with each other (fixes the single-global-gate bug from the earlier prototype)
+- **AI milestone decomposition** — single `anthropic.messages.create` call (claude-haiku) breaks
+  a high-level goal into 3–6 concrete tasks; pilot reviews before agents run
+- **`project-state.json` persistence** — state survives backend restarts; running/blocked tasks
+  reset to queued on startup so they can be rescheduled cleanly
 
-## Controller mapping (workflow-agnostic — designed to match 2026 agent-orchestration patterns: solo, parallel workers, pipeline, hub-and-spoke, swarm; kanban/tiled-pane style dashboards)
+**Note on INPUT approach:** An earlier prototype used raw HID access (`hidapi` + manual byte-offset
+parsing). That approach is scrapped. `GCDualSenseGamepad` exposes all inputs and outputs
+(buttons, sticks, triggers, touchpad, light bar, haptics) with zero HID parsing. The archive/
+learning-notes code is kept for reference only.
 
-| Input | Action |
-|---|---|
-| Touchpad swipe | Navigate between agent cards |
-| Touchpad click | Select/focus an agent |
-| ✕ (Cross) | Approve / confirm (permission prompt, accept diff) |
-| ○ (Circle) | Deny / reject / back out |
-| Triangle | Spawn new agent (opens task-select submenu) |
-| Square | Pause / interrupt focused agent |
-| R2 (analog) | Reasoning/effort level for the focused or about-to-spawn agent — **open design question, decide before building:** does this apply per-spawn (set effort before committing) or live mid-task (adjust a running agent)? Pick one for v1; note the other as a stretch goal. |
-| L2 (analog) | Scrub through a diff; held + touchpad = step file-by-file |
-| R1 / L1 | Next / previous unresolved item across the whole fleet (pending question or approval) |
-| D-pad | Switch orchestration/view mode (solo / parallel / pipeline view) — only needed if v1 supports more than one view; otherwise defer |
-| Light bar | Focused agent's status color (idle/running/blocked/done/error) |
-| Haptic pulse | A background (non-focused) agent needs attention |
+## Controller mapping
+
+| Input | Action | Context |
+|---|---|---|
+| Touchpad swipe L/R | Navigate tasks in card strip | Always |
+| Touchpad click | (reserved for expand/collapse focus zone) | — |
+| ✕ (Cross) | Approve / confirm plan / confirm action sheet selection | Contextual |
+| ○ (Circle) | Deny / cancel / dismiss sheet | Contextual |
+| △ (Triangle) | Open action sheet | Always |
+| □ (Square) | Interrupt focused task OR dismiss done card | Task focused |
+| R1 | Jump to next blocked/error task | Always |
+| L1 | Jump to prev blocked/error task | Always |
+| D-pad ← / → | Navigate between milestones | Always |
+| D-pad ↑ / ↓ | Navigate action sheet items (when sheet open) | Sheet open |
+| D-pad ↑ / ↓ | Scroll focused card up/down (when sheet closed) | Sheet closed |
+| Left stick ↑↓ | Fine scroll in focus zone | Always |
+| L2 held | Enter diff-review overlay (stretch) | Always |
+| L2 + touchpad | Step through file edit summaries (stretch) | Diff overlay |
+| Right stick | Reserved | — |
+| R2 | Reserved | — |
+| Light bar | Focused task's status colour | Always |
+| Haptic pulse | Background task changed status | Always |
+
+**Light bar colours:**
+- Queued = very dim (0.05, 0.05, 0.05)
+- Running = blue (0, 0.4, 1)
+- Blocked = orange (1, 0.4, 0)
+- Done = green (0, 0.8, 0.2)
+- Error = red (1, 0, 0)
+
+## Cockpit UI layout
+
+```
+┌────────────────────────────────────────────────────────────┐
+│ ● DualSense   Milestone 2/4: Dashboard UI   [▶2 !1]       │  ← header
+├────────────────────────────────────────────────────────────┤
+│                                                             │
+│  [✓done] [▶running] [!blocked] [○queued] [○queued]       │  ← card strip
+│                  ▲ focused                    touchpad →   │
+│                                                             │
+├────────────────────────────────────────────────────────────┤
+│                                                             │
+│  Task: Add card component    ▶ RUNNING                     │
+│  ─────────────────────────────────────────────────────── │
+│  "I've created CardView.swift and added it to the main     │  ← focus zone
+│   layout. Now writing the animation for card selection..."  │
+│                                                             │
+│  ┌─────────────────────────────────────────────────────┐  │
+│  │ ⚠ wants to run: swift build                        │  │
+│  │           ✕ approve        ○ deny                  │  │
+│  └─────────────────────────────────────────────────────┘  │
+│                                                             │
+└────────────────────────────────────────────────────────────┘
+  △ action sheet    □ interrupt/dismiss    R1/L1 jump to pending
+```
+
+**Action sheet (△):**
+```
+  ┌─ Actions ──────────────────┐
+  │  ▶ Add task to milestone   │
+  │    Plan new milestone      │
+  │    Mark milestone complete │
+  │    Interrupt focused task  │
+  │    Dismiss done card       │
+  └────────────────────────────┘
+  D-pad ↑↓ navigate    ✕ select    ○ dismiss
+```
+
+## Wire protocol
+
+Backend → Swift on every state mutation:
+```json
+{ "type": "snapshot", "data": <ProjectState> }
+```
+
+Backend → Swift after AI milestone planning:
+```json
+{ "type": "milestone_plan", "milestone_id": "...", "tasks": [{ "title", "prompt", "effort" }] }
+```
+
+Swift → Backend:
+```
+approve / deny / interrupt / dismiss_done           (task_id)
+enqueue_task                                        (milestone_id, title, prompt, effort, cwd)
+dequeue_task / reorder_task                         (task_id, ...)
+plan_milestone                                      (goal, cwd)  → AI decomposes → milestone_plan response
+confirm_milestone                                   (milestone_id, tasks[])
+complete_milestone / set_active_milestone           (milestone_id)
+```
+
+---
 
 ## Milestones
 
-**Milestone 1 — SwiftUI + GCController input skeleton**
-- SwiftUI macOS app target
-- Detect DualSense connect/disconnect via `GCController.controllers()` / notifications
-- Read and print all inputs (buttons, sticks, triggers, touchpad) to prove `GCDualSenseGamepad` access works — this replaces the old hidapi print-loop milestone
-- Set light bar to a static test color via `GCController.light` to prove output access works
+### ✅ Milestone 1 — SwiftUI + GCController input skeleton
+- SwiftUI macOS app target (SPM, not Xcode)
+- Detect DualSense connect/disconnect via `GCController` notifications
+- Read all inputs (buttons, sticks, triggers, touchpad) via `GCDualSenseGamepad`
+- Set light bar to a static test colour via `GCController.light`
 
-**Milestone 2 — Orchestration backend skeleton**
-- Python or TypeScript process using `claude-agent-sdk`
-- Minimal `query()` call spawning one Claude Code session on a test repo
-- Stream its events out over a local WebSocket as the common JSON event shape defined above
-- Stub `approval_callback` wired to two placeholder functions (to be connected to ✕/○ later)
+### ✅ Milestone 2 — Orchestration backend skeleton
+- TypeScript process using `@anthropic-ai/claude-agent-sdk`
+- Minimal `query()` spawning one Claude Code session
+- Stream events over local WebSocket as common `AgentEvent` JSON shape
+- Stub approval callback
 
-**Milestone 3 — Wire input to backend, backend state to output**
-- SwiftUI touchpad/D-pad navigation drives a basic card list (even placeholder cards) fed by the WebSocket stream
-- ✕/○ calls into the backend's approval callback
-- Light bar color reflects focused card's status stream
-- Haptic pulse fires on a background-agent status change
+### ✅ Milestone 3 — Wire input to backend, backend state to output
+- Touchpad/D-pad navigation drives card list fed by WebSocket
+- ✕/○ calls into backend approval callback
+- Light bar colour reflects focused card's status
+- Haptic pulse on background agent status change
 
-**Milestone 4 — Polish pass**
-- Menu animation/transition quality ("satisfying" bar) — revisit Godot only if SwiftUI can't hit this
-- Spawn-new-agent submenu (Triangle)
-- Diff scrubbing (L2 + touchpad)
-- R2 reasoning-effort control, per the design decision above
+### ✅ Milestone 4 — Project Orchestrator + Cockpit UI
+- **Backend:** `ProjectOrchestrator` class — Project→Milestone→Task hierarchy, per-task approval
+  gates, auto-scheduler (3 concurrent max), `project-state.json` persistence; `planner.ts` for
+  AI milestone decomposition via claude-haiku; full-snapshot wire protocol
+- **Swift:** `ProjectState.swift` Codable model; Cockpit UI — `MilestoneHeaderView`,
+  `CardStripView`, `FocusZoneView` (task detail + inline approval card), `ActionSheetView` (△),
+  `MilestonePlanReviewView` (pilot reviews AI-generated task list before confirming)
+- **Controller:** Full mapping refactor — ✕/○/△/□/L1/R1/D-pad all wired; `actionSheetBinding`
+  closure pattern for ContentView↔ControllerManager coordination
 
-**Milestone 5 — Agent-agnostic expansion (stretch)**
-- Codex SDK adapter alongside the Claude Agent SDK adapter
-- Confirm auth model (ChatGPT sign-in vs API key) mirrors the Claude side's subscription-usage approach
+### Milestone 5 — Polish + animations
+- Milestone cross-fade on D-pad ←→ (`.transition(.opacity)`)
+- Card strip spring scroll animation
+- Status colour pulse on task state change
+- Action sheet slide-in from bottom
+- Approval card slide-in within focus zone
+- Haptic pattern tuning (blocked = sharp pulse, done = soft double-tap)
 
-## Open questions to resolve before/during build (flag to the person, don't silently assume)
+### Milestone 6 — Diff review overlay (L2)
+- Hold L2 → enter diff-review overlay on focused task
+- Show per-file edit summaries
+- L2 + touchpad swipe → step file by file
+- ○ or release L2 → exit overlay
 
-1. R2 effort control: per-spawn vs live mid-task (Milestone 4 blocker)
-2. Whether v1 needs multiple orchestration "views" (D-pad mode switch) or a single flat card list is enough to start
-3. Exact DualSense product ID(s) to hardcode/verify if any legacy HID fallback is ever needed (unlikely given the GCController approach, but keep in mind if Apple's framework ever lacks a needed input)
-4. Distribution/setup friction: aim for a built app the person can drag into Applications, not "clone and build from source," if wider attention is the goal — revisit packaging approach once Milestone 4 is done
+### Milestone 7 — Agent-agnostic expansion (stretch)
+- Codex SDK adapter alongside Claude Agent SDK adapter
+- Common `AgentAdapter` interface both implement
+- Auth model for Codex (ChatGPT sign-in vs API key)
 
-## Non-goals for v1 (explicitly out of scope, don't build unless asked)
+---
 
-- Bluetooth-specific raw HID handling (superseded by GCController; N/A regardless of transport)
-- Kernel extensions / jailbreaking / anything bypassing Sony's or the OS's intended behavior
-- Full adaptive-trigger resistance effects (thin Apple API support, not needed for core loop)
+## Open questions
+
+1. **Action sheet effort control** — D-pad ↑↓ adjusts effort level when sheet is open and "Add
+   task" is selected. Effort applies per-task at enqueue time. Confirmed: not live mid-task.
+2. **Touchpad click** — currently unassigned. Candidate: expand/collapse focus zone.
+3. **Distribution** — aim for a draggable `.app` bundle, not "clone and build," once Milestone 5
+   is done. Revisit packaging then.
+4. **Multi-project** — current architecture is one `project-state.json` per backend process.
+   Multi-project support (switch cwd at runtime) is a post-v1 concern.
+
+## Non-goals for v1
+
+- Raw HID / hidapi / byte-offset report parsing (superseded by GCController)
+- Adaptive trigger resistance effects (thin Apple API coverage, not needed for core loop)
 - Windows/Linux support
+- Kernel extensions or anything bypassing OS-intended behavior
