@@ -9,6 +9,8 @@ struct ContentView: View {
     @State private var planReviewSelectedIndex = 0
     @State private var isPlanning = false
     @State private var voicePurpose: VoiceInputPurpose? = nil
+    @State private var hudFeedback: ControllerManager.ButtonFeedback? = nil
+    @State private var hudVisible = false
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -97,6 +99,14 @@ struct ContentView: View {
                 .padding(.bottom, 12)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+
+            if hudVisible, let fb = hudFeedback {
+                ButtonHUDView(feedback: fb)
+                    .padding(.trailing, 12)
+                    .padding(.bottom, 12)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .transition(.opacity.combined(with: .scale(scale: 0.85, anchor: .bottomTrailing)))
+            }
         }
         .onAppear {
             controller.backend = backend
@@ -164,6 +174,14 @@ struct ContentView: View {
         .onChange(of: backend.state?.milestones.first?.tasks.count) { _ in
             updateControllerBindings()
             if backend.isOnboarding { controller.setListeningLightBar() }
+        }
+        .onChange(of: controller.lastFeedback?.id) { _ in
+            guard let fb = controller.lastFeedback else { return }
+            hudFeedback = fb
+            withAnimation(.spring(response: 0.2, dampingFraction: 0.7)) { hudVisible = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) {
+                withAnimation(.easeOut(duration: 0.25)) { hudVisible = false }
+            }
         }
         .animation(.easeInOut(duration: 0.2), value: actionSheetOpen)
         .animation(.easeInOut(duration: 0.2), value: backend.pendingMilestone != nil)

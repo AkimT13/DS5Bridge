@@ -5,6 +5,8 @@ struct FocusZoneView: View {
     let onApprove: () -> Void
     let onDeny: () -> Void
 
+    @State private var glowPulse = false
+
     var body: some View {
         Group {
             if let task {
@@ -66,6 +68,10 @@ struct FocusZoneView: View {
                         .padding(8)
                         .background(Color.orange.opacity(0.08))
                         .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .shadow(color: .orange.opacity(glowPulse ? 0.6 : 0.15), radius: glowPulse ? 10 : 4)
+                        .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: glowPulse)
+                        .onAppear { glowPulse = true }
+                        .onDisappear { glowPulse = false }
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                     }
                 }

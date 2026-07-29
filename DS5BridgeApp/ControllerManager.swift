@@ -3,8 +3,20 @@ import GameController
 import CoreHaptics
 
 class ControllerManager: ObservableObject {
+    struct ButtonFeedback: Equatable {
+        let symbol: String
+        let action: String
+        let colorName: String
+        let id: UUID
+        init(_ symbol: String, _ action: String, _ colorName: String) {
+            self.symbol = symbol; self.action = action
+            self.colorName = colorName; self.id = UUID()
+        }
+    }
+
     @Published var status = "No controller detected"
     @Published var isConnected = false
+    @Published var lastFeedback: ButtonFeedback? = nil
 
     weak var backend: BackendSession?
     var actionSheetBinding: ((Bool) -> Void)?
@@ -93,19 +105,23 @@ class ControllerManager: ObservableObject {
 
     // MARK: - Actions
 
+    private func fb(_ symbol: String, _ action: String, _ color: String) {
+        main { self.lastFeedback = ButtonFeedback(symbol, action, color) }
+    }
+
     private func approve() {
         main {
-            if let confirm = self.voiceConfirmBinding { confirm() }
-            else if let select = self.actionSheetSelectBinding { select() }
-            else { self.backend?.sendApprove() }
+            if let confirm = self.voiceConfirmBinding { confirm(); self.fb("✕", "Confirm", "green") }
+            else if let select = self.actionSheetSelectBinding { select(); self.fb("✕", "Select", "blue") }
+            else { self.backend?.sendApprove(); self.fb("✕", "Approve", "green") }
         }
     }
 
     private func deny() {
         main {
-            if let cancel = self.voiceCancelBinding { cancel() }
-            else if self.actionSheetIsOpen { self.actionSheetBinding?(false) }
-            else { self.backend?.sendDeny() }
+            if let cancel = self.voiceCancelBinding { cancel(); self.fb("○", "Cancel", "red") }
+            else if self.actionSheetIsOpen { self.actionSheetBinding?(false); self.fb("○", "Dismiss", "red") }
+            else { self.backend?.sendDeny(); self.fb("○", "Deny", "red") }
         }
     }
 
@@ -113,8 +129,10 @@ class ControllerManager: ObservableObject {
         main {
             if let onboarding = self.onboardingTriangleBinding {
                 onboarding()
+                self.fb("△", "Listen", "white")
             } else {
                 self.actionSheetBinding?(!self.actionSheetIsOpen)
+                self.fb("△", self.actionSheetIsOpen ? "Close" : "Actions", "white")
             }
         }
     }
@@ -122,13 +140,13 @@ class ControllerManager: ObservableObject {
     private func interruptOrDismiss() {
         main { [weak self] in
             guard let self, let task = self.backend?.focusedTask else { return }
-            if task.status == .done { self.backend?.sendDismiss() }
-            else if task.status == .running || task.status == .blocked { self.backend?.sendInterrupt() }
+            if task.status == .done { self.backend?.sendDismiss(); self.fb("□", "Dismiss", "orange") }
+            else if task.status == .running || task.status == .blocked { self.backend?.sendInterrupt(); self.fb("□", "Interrupt", "orange") }
         }
     }
 
-    private func jumpToNextPending() { main { self.backend?.jumpToNextPending() } }
-    private func jumpToPrevPending() { main { self.backend?.jumpToPrevPending() } }
+    private func jumpToNextPending() { main { self.backend?.jumpToNextPending(); self.fb("R1", "Next pending", "orange") } }
+    private func jumpToPrevPending() { main { self.backend?.jumpToPrevPending(); self.fb("L1", "Prev pending", "orange") } }
 
     private func dpad(x: Float, y: Float) {
         // Milestone navigation (left/right) — suppressed when sheet is open

@@ -66,9 +66,11 @@ struct TaskCardView: View {
                 Circle()
                     .fill(task.status.color)
                     .frame(width: 7, height: 7)
+                    .animation(.easeInOut(duration: 0.3), value: task.status)
                 Text(task.status.label)
                     .font(.caption2.bold())
                     .foregroundStyle(task.status.color)
+                    .animation(.easeInOut(duration: 0.3), value: task.status)
                 Spacer(minLength: 0)
                 Text(task.effort.rawValue)
                     .font(.caption2)
@@ -109,10 +111,12 @@ struct TaskCardView: View {
                 ? Color.accentColor.opacity(0.12)
                 : Color.secondary.opacity(0.07)
         )
+        .animation(.easeInOut(duration: 0.3), value: task.status)
         .clipShape(RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
                 .stroke(isFocused ? Color.accentColor : Color.clear, lineWidth: 1.5)
         )
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: isFocused)
     }
 }
