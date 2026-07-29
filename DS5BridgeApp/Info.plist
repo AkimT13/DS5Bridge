@@ -2,6 +2,22 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleIdentifier</key>
+    <string>com.ds5bridge.app</string>
+    <key>CFBundleName</key>
+    <string>DS5Bridge</string>
+    <key>CFBundleExecutable</key>
+    <string>DS5Bridge</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>13.0</string>
+    <key>NSPrincipalClass</key>
+    <string>NSApplication</string>
     <key>NSSpeechRecognitionUsageDescription</key>
     <string>DS5Bridge uses speech recognition so you can speak task goals hands-free while using the controller.</string>
     <key>NSMicrophoneUsageDescription</key>
