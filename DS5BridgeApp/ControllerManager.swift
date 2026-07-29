@@ -8,6 +8,9 @@ class ControllerManager: ObservableObject {
 
     weak var backend: BackendSession?
     var actionSheetBinding: ((Bool) -> Void)?
+    var actionSheetIsOpen = false
+    var actionSheetSelectBinding: (() -> Void)?
+    var actionSheetNavigateBinding: ((Int) -> Void)?
     var voiceStopBinding: (() -> Void)?
     var voiceConfirmBinding: (() -> Void)?
     var voiceCancelBinding: (() -> Void)?
@@ -91,31 +94,22 @@ class ControllerManager: ObservableObject {
 
     private func approve() {
         main {
-            if let confirm = self.voiceConfirmBinding {
-                confirm()
-            } else {
-                self.backend?.sendApprove()
-            }
+            if let confirm = self.voiceConfirmBinding { confirm() }
+            else if let select = self.actionSheetSelectBinding { select() }
+            else { self.backend?.sendApprove() }
         }
     }
 
     private func deny() {
         main {
-            if let cancel = self.voiceCancelBinding {
-                cancel()
-            } else {
-                self.backend?.sendDeny()
-            }
+            if let cancel = self.voiceCancelBinding { cancel() }
+            else if self.actionSheetIsOpen { self.actionSheetBinding?(false) }
+            else { self.backend?.sendDeny() }
         }
     }
 
     private func toggleActionSheet() {
-        main { [weak self] in
-            guard let self else { return }
-            // We toggle via the binding provided by ContentView
-            // We track state locally for context-sensitive dpad
-            self.actionSheetBinding?(true)
-        }
+        main { self.actionSheetBinding?(!self.actionSheetIsOpen) }
     }
 
     private func interruptOrDismiss() {
@@ -130,14 +124,17 @@ class ControllerManager: ObservableObject {
     private func jumpToPrevPending() { main { self.backend?.jumpToPrevPending() } }
 
     private func dpad(x: Float, y: Float) {
-        // Milestone navigation (left/right)
-        if x > 0.5 && dpadLastX <= 0.5  { main { self.backend?.navigateMilestone(delta: +1) } }
-        if x < -0.5 && dpadLastX >= -0.5 { main { self.backend?.navigateMilestone(delta: -1) } }
+        // Milestone navigation (left/right) — suppressed when sheet is open
+        if !actionSheetIsOpen {
+            if x > 0.5 && dpadLastX <= 0.5  { main { self.backend?.navigateMilestone(delta: +1) } }
+            if x < -0.5 && dpadLastX >= -0.5 { main { self.backend?.navigateMilestone(delta: -1) } }
+        }
         dpadLastX = x
 
-        // Up/down: scroll focus zone
+        // Up/down: navigate sheet items or task list
         if abs(y) > 0.5 && !dpadYActive {
-            main { self.backend?.navigateTask(delta: y > 0 ? -1 : +1) }
+            if let navigate = actionSheetNavigateBinding { main { navigate(y > 0 ? -1 : +1) } }
+            else { main { self.backend?.navigateTask(delta: y > 0 ? -1 : +1) } }
             dpadYActive = true
         }
         if abs(y) < 0.1 { dpadYActive = false }

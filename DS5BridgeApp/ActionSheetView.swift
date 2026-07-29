@@ -10,11 +10,10 @@ enum ActionSheetItem: String, CaseIterable {
 
 struct ActionSheetView: View {
     @Binding var isPresented: Bool
+    @Binding var selectedIndex: Int
     let milestone: Milestone?
     let focusedTask: AgentTask?
     let onAction: (ActionSheetItem) -> Void
-
-    @State private var selectedIndex = 0
 
     var items: [ActionSheetItem] { ActionSheetItem.allCases }
 

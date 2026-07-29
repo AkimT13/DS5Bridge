@@ -5,6 +5,7 @@ struct ContentView: View {
     @StateObject private var backend = BackendSession()
     @StateObject private var voice = VoiceInputManager()
     @State private var actionSheetOpen = false
+    @State private var actionSheetSelectedIndex = 0
     @State private var voicePurpose: VoiceInputPurpose? = nil
 
     var body: some View {
@@ -42,6 +43,7 @@ struct ContentView: View {
             if actionSheetOpen {
                 ActionSheetView(
                     isPresented: $actionSheetOpen,
+                    selectedIndex: $actionSheetSelectedIndex,
                     milestone: backend.activeMilestone,
                     focusedTask: backend.focusedTask,
                     onAction: handleAction
@@ -91,6 +93,24 @@ struct ContentView: View {
                 }
             }
             controller.voiceCancelBinding = { voicePurpose = nil }
+        }
+        .onChange(of: actionSheetOpen) { open in
+            controller.actionSheetIsOpen = open
+            if open {
+                actionSheetSelectedIndex = 0
+                let items = ActionSheetItem.allCases
+                controller.actionSheetNavigateBinding = { delta in
+                    actionSheetSelectedIndex = max(0, min(items.count - 1, actionSheetSelectedIndex + delta))
+                }
+                controller.actionSheetSelectBinding = {
+                    let item = items[actionSheetSelectedIndex]
+                    actionSheetOpen = false
+                    handleAction(item)
+                }
+            } else {
+                controller.actionSheetSelectBinding = nil
+                controller.actionSheetNavigateBinding = nil
+            }
         }
         .onChange(of: backend.focusedTask?.status) { status in
             if let status { controller.setLightBar(for: status) }

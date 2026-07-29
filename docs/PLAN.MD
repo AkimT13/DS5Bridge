@@ -193,7 +193,13 @@ complete_milestone / set_active_milestone           (milestone_id)
 - Backend accepts target project dir as CLI arg (`npm run dev -- /path/to/project`)
 - `~/Desktop/Development/ds5bridge-scratch` used as safe test sandbox
 
-### Milestone 5 — Project creation + navigation
+### Milestone 5 — Onboarding / initial planning session
+- First launch (no `project-state.json`) triggers a guided planning session
+- Pilot speaks a high-level project goal; haiku decomposes it into an initial milestone + task queue
+- Pilot reviews and confirms before any agents start — no agents run until the pilot approves the plan
+- Goal: make the first-run experience self-explanatory without any README or docs
+
+### Milestone 6 — Project creation + navigation
 - Voice-input a path or project name to create/open a project
 - Backend accepts target dir as CLI arg today; UI flow replaces that
 - List recent projects (stored alongside each `project-state.json`)
