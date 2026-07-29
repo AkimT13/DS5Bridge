@@ -3,7 +3,9 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var controller = ControllerManager()
     @StateObject private var backend = BackendSession()
+    @StateObject private var voice = VoiceInputManager()
     @State private var actionSheetOpen = false
+    @State private var voicePurpose: VoiceInputPurpose? = nil
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -61,10 +63,34 @@ struct ContentView: View {
                 .padding(.bottom, 12)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
+
+            if let purpose = voicePurpose {
+                VoiceInputOverlay(
+                    purpose: purpose,
+                    voice: voice,
+                    onConfirm: { text in
+                        voicePurpose = nil
+                        handleVoiceConfirm(text: text, purpose: purpose)
+                    },
+                    onCancel: {
+                        voicePurpose = nil
+                    }
+                )
+                .padding(.bottom, 12)
+                .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
         }
         .onAppear {
             controller.backend = backend
             controller.actionSheetBinding = { actionSheetOpen = $0 }
+            controller.voiceStopBinding = { voice.stopListening() }
+            controller.voiceConfirmBinding = {
+                if case .transcribed(let text) = voice.state, let purpose = voicePurpose {
+                    voicePurpose = nil
+                    handleVoiceConfirm(text: text, purpose: purpose)
+                }
+            }
+            controller.voiceCancelBinding = { voicePurpose = nil }
         }
         .onChange(of: backend.focusedTask?.status) { status in
             if let status { controller.setLightBar(for: status) }
@@ -72,30 +98,60 @@ struct ContentView: View {
         .onChange(of: backend.backgroundChangeCount) { _ in
             controller.hapticPulse()
         }
+        .onChange(of: voicePurpose != nil) { isOpen in
+            if isOpen {
+                controller.setListeningLightBar()
+                // Set contextual bindings when voice overlay is open
+                controller.voiceConfirmBinding = {
+                    if case .transcribed(let text) = voice.state, let purpose = voicePurpose {
+                        voicePurpose = nil
+                        handleVoiceConfirm(text: text, purpose: purpose)
+                    }
+                }
+                controller.voiceCancelBinding = { voicePurpose = nil }
+            } else {
+                // Clear voice bindings when overlay closes, restore normal ✕/○ behavior
+                controller.voiceConfirmBinding = nil
+                controller.voiceCancelBinding = nil
+                if let status = backend.focusedTask?.status {
+                    controller.setLightBar(for: status)
+                }
+            }
+        }
         .animation(.easeInOut(duration: 0.2), value: actionSheetOpen)
         .animation(.easeInOut(duration: 0.2), value: backend.pendingMilestone != nil)
+        .animation(.easeInOut(duration: 0.2), value: voicePurpose != nil)
     }
 
     private func handleAction(_ item: ActionSheetItem) {
         switch item {
         case .addTask:
-            guard let ms = backend.activeMilestone, let state = backend.state else { return }
-            backend.sendEnqueueTask(
-                milestoneId: ms.milestone_id,
-                title: "New task",
-                prompt: "Describe the task here",
-                effort: .medium,
-                cwd: state.project.cwd
-            )
+            voicePurpose = .addTask
         case .planMilestone:
-            guard let state = backend.state else { return }
-            backend.sendPlanMilestone(goal: "Improve the project", cwd: state.project.cwd)
+            voicePurpose = .planMilestone
         case .markComplete:
             if let ms = backend.activeMilestone { backend.sendCompleteMilestone(ms.milestone_id) }
         case .interrupt:
             backend.sendInterrupt()
         case .dismiss:
             backend.sendDismiss()
+        }
+    }
+
+    private func handleVoiceConfirm(text: String, purpose: VoiceInputPurpose) {
+        guard let state = backend.state else { return }
+        switch purpose {
+        case .planMilestone:
+            backend.sendPlanMilestone(goal: text, cwd: state.project.cwd)
+        case .addTask:
+            guard let ms = backend.activeMilestone else { return }
+            backend.sendEnqueueTask(
+                milestoneId: ms.milestone_id,
+                title: String(text.prefix(40)),
+                prompt: text,
+                effort: .medium,
+                cwd: state.project.cwd
+            )
         }
     }
 }

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>DS5Bridge uses speech recognition so you can speak task goals hands-free while using the controller.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>DS5Bridge uses the microphone to capture your voice for task input.</string>
+</dict>
+</plist>

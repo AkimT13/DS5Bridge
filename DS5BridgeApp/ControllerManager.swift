@@ -8,6 +8,9 @@ class ControllerManager: ObservableObject {
 
     weak var backend: BackendSession?
     var actionSheetBinding: ((Bool) -> Void)?
+    var voiceStopBinding: (() -> Void)?
+    var voiceConfirmBinding: (() -> Void)?
+    var voiceCancelBinding: (() -> Void)?
 
     private var attached: GCController?
     private var hapticEngine: CHHapticEngine?
@@ -69,7 +72,9 @@ class ControllerManager: ObservableObject {
         gp.dpad.valueChangedHandler = { [weak self] _, x, y in self?.dpad(x: x, y: y) }
 
         if let ds = gp as? GCDualSenseGamepad {
-            ds.touchpadButton.pressedChangedHandler = { _, _, _ in }
+            ds.touchpadButton.pressedChangedHandler = { [weak self] _, _, p in
+                if p { self?.voiceStopBinding?() }
+            }
             ds.touchpadPrimary.valueChangedHandler = { [weak self] _, x, y in
                 guard let self else { return }
                 if abs(x) < 0.1 { self.touchpadNavigated = false }
@@ -85,11 +90,23 @@ class ControllerManager: ObservableObject {
     // MARK: - Actions
 
     private func approve() {
-        main { self.backend?.sendApprove() }
+        main {
+            if let confirm = self.voiceConfirmBinding {
+                confirm()
+            } else {
+                self.backend?.sendApprove()
+            }
+        }
     }
 
     private func deny() {
-        main { self.backend?.sendDeny() }
+        main {
+            if let cancel = self.voiceCancelBinding {
+                cancel()
+            } else {
+                self.backend?.sendDeny()
+            }
+        }
     }
 
     private func toggleActionSheet() {
@@ -131,6 +148,10 @@ class ControllerManager: ObservableObject {
     func setLightBar(for status: TaskStatus) {
         let c = status.lightBarColor
         attached?.light?.color = GCColor(red: c.r, green: c.g, blue: c.b)
+    }
+
+    func setListeningLightBar() {
+        attached?.light?.color = GCColor(red: 1.0, green: 1.0, blue: 1.0)
     }
 
     func hapticPulse() {

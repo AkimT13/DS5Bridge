@@ -8,10 +8,12 @@ let package = Package(
         .executableTarget(
             name: "DS5Bridge",
             path: "DS5BridgeApp",
-            exclude: ["DS5Bridge.entitlements"],
+            exclude: ["DS5Bridge.entitlements", "Info.plist"],
             linkerSettings: [
                 .linkedFramework("GameController"),
                 .linkedFramework("CoreHaptics"),
+                .linkedFramework("Speech"),
+                .linkedFramework("AVFoundation"),
             ]
         ),
     ]
