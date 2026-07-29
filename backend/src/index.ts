@@ -5,7 +5,10 @@ import { runAgentTask } from "./agent.js";
 import type { ClientMessage, ProjectState, Task } from "./types.js";
 
 const PORT = 8765;
-const CWD = process.cwd();
+// Target project directory. Pass as first CLI arg for now:
+//   npm run dev -- /path/to/project
+// Full project creation/navigation UI is a future milestone.
+const CWD = process.argv[2] ?? process.cwd();
 
 const clients = new Set<WebSocket>();
 

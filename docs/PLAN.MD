@@ -184,7 +184,23 @@ complete_milestone / set_active_milestone           (milestone_id)
 - **Controller:** Full mapping refactor — ✕/○/△/□/L1/R1/D-pad all wired; `actionSheetBinding`
   closure pattern for ContentView↔ControllerManager coordination
 
-### Milestone 5 — Polish + animations
+### ✅ Milestone 4.5 — Voice input + scratch environment
+- △ → "Plan new milestone" / "Add task" → mic overlay instead of keyboard
+- `SFSpeechRecognizer` + `AVAudioEngine` for real-time transcription
+- Light bar goes white while listening; touchpad click stops recording; ✕ confirms, ○ cancels
+- ✕/○ contextually route to voice-confirm vs normal approve/deny
+- `run.sh` wraps binary in `.app` bundle so macOS speech/mic permissions work
+- Backend accepts target project dir as CLI arg (`npm run dev -- /path/to/project`)
+- `~/Desktop/Development/ds5bridge-scratch` used as safe test sandbox
+
+### Milestone 5 — Project creation + navigation
+- Voice-input a path or project name to create/open a project
+- Backend accepts target dir as CLI arg today; UI flow replaces that
+- List recent projects (stored alongside each `project-state.json`)
+- D-pad or dedicated gesture to switch active project
+- Each project gets its own `project-state.json` in its own cwd
+
+### Milestone 6 — Polish + animations
 - Milestone cross-fade on D-pad ←→ (`.transition(.opacity)`)
 - Card strip spring scroll animation
 - Status colour pulse on task state change
@@ -192,13 +208,13 @@ complete_milestone / set_active_milestone           (milestone_id)
 - Approval card slide-in within focus zone
 - Haptic pattern tuning (blocked = sharp pulse, done = soft double-tap)
 
-### Milestone 6 — Diff review overlay (L2)
+### Milestone 7 — Diff review overlay (L2)
 - Hold L2 → enter diff-review overlay on focused task
 - Show per-file edit summaries
 - L2 + touchpad swipe → step file by file
 - ○ or release L2 → exit overlay
 
-### Milestone 7 — Agent-agnostic expansion (stretch)
+### Milestone 8 — Agent-agnostic expansion (stretch)
 - Codex SDK adapter alongside Claude Agent SDK adapter
 - Common `AgentAdapter` interface both implement
 - Auth model for Codex (ChatGPT sign-in vs API key)
@@ -213,7 +229,8 @@ complete_milestone / set_active_milestone           (milestone_id)
 3. **Distribution** — aim for a draggable `.app` bundle, not "clone and build," once Milestone 5
    is done. Revisit packaging then.
 4. **Multi-project** — current architecture is one `project-state.json` per backend process.
-   Multi-project support (switch cwd at runtime) is a post-v1 concern.
+   Full project creation/navigation UI is Milestone 5. For now, pass target dir as CLI arg:
+   `npm run dev -- /path/to/project`. Use `~/Desktop/Development/ds5bridge-scratch` for testing.
 
 ## Non-goals for v1
 
