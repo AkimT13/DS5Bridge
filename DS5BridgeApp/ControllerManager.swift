@@ -14,6 +14,7 @@ class ControllerManager: ObservableObject {
     var voiceStopBinding: (() -> Void)?
     var voiceConfirmBinding: (() -> Void)?
     var voiceCancelBinding: (() -> Void)?
+    var onboardingTriangleBinding: (() -> Void)?
 
     private var attached: GCController?
     private var hapticEngine: CHHapticEngine?
@@ -109,7 +110,13 @@ class ControllerManager: ObservableObject {
     }
 
     private func toggleActionSheet() {
-        main { self.actionSheetBinding?(!self.actionSheetIsOpen) }
+        main {
+            if let onboarding = self.onboardingTriangleBinding {
+                onboarding()
+            } else {
+                self.actionSheetBinding?(!self.actionSheetIsOpen)
+            }
+        }
     }
 
     private func interruptOrDismiss() {

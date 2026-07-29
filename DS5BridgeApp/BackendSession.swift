@@ -7,6 +7,13 @@ class BackendSession: ObservableObject {
     @Published var backgroundChangeCount: Int = 0
     @Published var pendingMilestone: (milestone_id: String, tasks: [PlannedTask])?
 
+    var isOnboarding: Bool {
+        guard let state else { return false }
+        return state.milestones.count == 1
+            && state.milestones[0].title == "Initial"
+            && state.milestones[0].tasks.isEmpty
+    }
+
     var activeMilestone: Milestone? {
         guard let state else { return nil }
         return state.milestones.first { $0.milestone_id == state.active_milestone_id }

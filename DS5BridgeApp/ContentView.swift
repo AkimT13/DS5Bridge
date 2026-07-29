@@ -10,36 +10,40 @@ struct ContentView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 0) {
+            if backend.isOnboarding && backend.pendingMilestone == nil {
+                // ── Onboarding ─────────────────────────────────────────────
+                OnboardingView(voice: voice, onGoalSpoken: { text in
+                    guard let state = backend.state else { return }
+                    backend.sendPlanMilestone(goal: text, cwd: state.project.cwd)
+                })
+            } else {
+                // ── Cockpit ─────────────────────────────────────────────────
+                VStack(alignment: .leading, spacing: 0) {
+                    MilestoneHeaderView(backend: backend, isConnected: controller.isConnected, controllerStatus: controller.status)
+                    Divider()
 
-                // ── Header ─────────────────────────────────────────────────
-                MilestoneHeaderView(backend: backend, isConnected: controller.isConnected, controllerStatus: controller.status)
+                    if let ms = backend.activeMilestone, !ms.tasks.isEmpty {
+                        CardStripView(tasks: ms.tasks, focusedIndex: backend.focusedTaskIndex)
+                            .frame(height: 180)
+                    } else {
+                        Text("No tasks in this milestone")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, minHeight: 180, alignment: .center)
+                    }
 
-                Divider()
+                    Divider()
 
-                // ── Card strip ─────────────────────────────────────────────
-                if let ms = backend.activeMilestone, !ms.tasks.isEmpty {
-                    CardStripView(tasks: ms.tasks, focusedIndex: backend.focusedTaskIndex)
-                        .frame(height: 180)
-                } else {
-                    Text(backend.state == nil ? "Waiting for backend…" : "No tasks in this milestone")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, minHeight: 180, alignment: .center)
+                    FocusZoneView(
+                        task: backend.focusedTask,
+                        onApprove: { backend.sendApprove() },
+                        onDeny: { backend.sendDeny() }
+                    )
+                    .frame(minHeight: 120)
                 }
-
-                Divider()
-
-                // ── Focus zone ─────────────────────────────────────────────
-                FocusZoneView(
-                    task: backend.focusedTask,
-                    onApprove: { backend.sendApprove() },
-                    onDeny: { backend.sendDeny() }
-                )
-                .frame(minHeight: 120)
             }
 
-            // ── Overlays ───────────────────────────────────────────────────
+            // ── Overlays (shown over both onboarding and cockpit) ──────────
             if actionSheetOpen {
                 ActionSheetView(
                     isPresented: $actionSheetOpen,
@@ -59,8 +63,12 @@ struct ContentView: View {
                     onConfirm: { tasks in
                         backend.sendConfirmMilestone(milestoneId: pending.milestone_id, tasks: tasks)
                         backend.pendingMilestone = nil
+                        voice.reset()
                     },
-                    onCancel: { backend.pendingMilestone = nil }
+                    onCancel: {
+                        backend.pendingMilestone = nil
+                        voice.reset()
+                    }
                 )
                 .padding(.bottom, 12)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -74,9 +82,7 @@ struct ContentView: View {
                         voicePurpose = nil
                         handleVoiceConfirm(text: text, purpose: purpose)
                     },
-                    onCancel: {
-                        voicePurpose = nil
-                    }
+                    onCancel: { voicePurpose = nil }
                 )
                 .padding(.bottom, 12)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -86,13 +92,7 @@ struct ContentView: View {
             controller.backend = backend
             controller.actionSheetBinding = { actionSheetOpen = $0 }
             controller.voiceStopBinding = { voice.stopListening() }
-            controller.voiceConfirmBinding = {
-                if case .transcribed(let text) = voice.state, let purpose = voicePurpose {
-                    voicePurpose = nil
-                    handleVoiceConfirm(text: text, purpose: purpose)
-                }
-            }
-            controller.voiceCancelBinding = { voicePurpose = nil }
+            updateControllerBindings()
         }
         .onChange(of: actionSheetOpen) { open in
             controller.actionSheetIsOpen = open
@@ -119,42 +119,76 @@ struct ContentView: View {
             controller.hapticPulse()
         }
         .onChange(of: voicePurpose != nil) { isOpen in
+            updateControllerBindings()
             if isOpen {
                 controller.setListeningLightBar()
-                // Set contextual bindings when voice overlay is open
-                controller.voiceConfirmBinding = {
-                    if case .transcribed(let text) = voice.state, let purpose = voicePurpose {
-                        voicePurpose = nil
-                        handleVoiceConfirm(text: text, purpose: purpose)
-                    }
-                }
-                controller.voiceCancelBinding = { voicePurpose = nil }
-            } else {
-                // Clear voice bindings when overlay closes, restore normal ✕/○ behavior
-                controller.voiceConfirmBinding = nil
-                controller.voiceCancelBinding = nil
-                if let status = backend.focusedTask?.status {
-                    controller.setLightBar(for: status)
-                }
+            } else if let status = backend.focusedTask?.status {
+                controller.setLightBar(for: status)
             }
+        }
+        .onChange(of: backend.state?.milestones.first?.tasks.count) { _ in
+            updateControllerBindings()
+            if backend.isOnboarding { controller.setListeningLightBar() }
         }
         .animation(.easeInOut(duration: 0.2), value: actionSheetOpen)
         .animation(.easeInOut(duration: 0.2), value: backend.pendingMilestone != nil)
         .animation(.easeInOut(duration: 0.2), value: voicePurpose != nil)
+        .animation(.easeInOut(duration: 0.3), value: backend.isOnboarding)
     }
+
+    // MARK: - Controller binding management
+
+    private func updateControllerBindings() {
+        if voicePurpose != nil {
+            // Voice overlay active — ✕ confirms, ○ cancels
+            controller.voiceConfirmBinding = {
+                if case .transcribed(let text) = voice.state, let purpose = voicePurpose {
+                    voicePurpose = nil
+                    handleVoiceConfirm(text: text, purpose: purpose)
+                }
+            }
+            controller.voiceCancelBinding = { voicePurpose = nil }
+        } else if backend.isOnboarding {
+            // Onboarding — △ starts voice, ✕ confirms goal, ○ re-records
+            controller.onboardingTriangleBinding = {
+                if case .transcribed(let text) = voice.state {
+                    // Already transcribed — confirm
+                    guard let state = backend.state else { return }
+                    voice.reset()
+                    backend.sendPlanMilestone(goal: text, cwd: state.project.cwd)
+                } else if case .idle = voice.state {
+                    voice.startListening()
+                    controller.setListeningLightBar()
+                }
+            }
+            controller.voiceConfirmBinding = {
+                if case .transcribed(let text) = voice.state {
+                    guard let state = backend.state else { return }
+                    voice.reset()
+                    backend.sendPlanMilestone(goal: text, cwd: state.project.cwd)
+                }
+            }
+            controller.voiceCancelBinding = {
+                voice.reset()
+            }
+        } else {
+            // Normal cockpit — clear all voice/onboarding bindings
+            controller.voiceConfirmBinding = nil
+            controller.voiceCancelBinding = nil
+            controller.onboardingTriangleBinding = nil
+        }
+    }
+
+    // MARK: - Action handlers
 
     private func handleAction(_ item: ActionSheetItem) {
         switch item {
-        case .addTask:
-            voicePurpose = .addTask
-        case .planMilestone:
-            voicePurpose = .planMilestone
+        case .addTask:       voicePurpose = .addTask
+        case .planMilestone: voicePurpose = .planMilestone
         case .markComplete:
             if let ms = backend.activeMilestone { backend.sendCompleteMilestone(ms.milestone_id) }
-        case .interrupt:
-            backend.sendInterrupt()
-        case .dismiss:
-            backend.sendDismiss()
+        case .interrupt:     backend.sendInterrupt()
+        case .dismiss:       backend.sendDismiss()
         }
     }
 
@@ -213,12 +247,12 @@ struct MilestoneHeaderView: View {
     private func milestoneHealth(ms: Milestone) -> some View {
         let running = ms.tasks.filter { $0.status == .running }.count
         let blocked = ms.tasks.filter { $0.status == .blocked }.count
-        let errors = ms.tasks.filter { $0.status == .error }.count
+        let errors  = ms.tasks.filter { $0.status == .error  }.count
 
         HStack(spacing: 6) {
             if running > 0 { Label("\(running)", systemImage: "play.fill").font(.caption2).foregroundStyle(.blue) }
             if blocked > 0 { Label("\(blocked)", systemImage: "exclamationmark.triangle.fill").font(.caption2).foregroundStyle(.orange) }
-            if errors > 0  { Label("\(errors)", systemImage: "xmark.circle.fill").font(.caption2).foregroundStyle(.red) }
+            if errors  > 0 { Label("\(errors)",  systemImage: "xmark.circle.fill").font(.caption2).foregroundStyle(.red) }
         }
     }
 }
